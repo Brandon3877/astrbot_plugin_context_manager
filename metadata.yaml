@@ -1,0 +1,8 @@
+name: astrbot_plugin_context_manager
+display_name: 上下文管理 Context Manager
+desc: 支持管理员 cm 指令管理跨群共用记忆档案、私聊查看个人卡片或群聊卡片，优先保留近期对话，保存群聊与 LLM 回复并按需检索，支持可选语义搜索、跨群检索、近期用户消息、全局个人卡片、LLM 全局短卡片与群聊卡片，三类卡片均可独立按轮次间隔自动载入、按次历史结果保护与中英文模型提示。
+version: v1.12.0
+author: 蓝皮机Golem & ChatGPT
+astrbot_version: '>=4.13.2,<5'
+support_platforms:
+  - aiocqhttp

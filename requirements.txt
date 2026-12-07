@@ -1,0 +1,2 @@
+# No additional packages. Uses Python's standard library and AstrBot's public APIs.
+# Python must include sqlite3. See DEPENDENCIES_eng.md or DEPENDENCIES_zh.md.
