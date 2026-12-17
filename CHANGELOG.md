@@ -2,6 +2,13 @@
 
 Authors: 蓝皮机Golem & ChatGPT
 
+## 1.13.0 — 2026-12-17
+
+- Added descriptions for group notices and requests. Recall records distinguish the original author, operator and target message. Empty events are skipped. Media-only messages and tool exchanges retain their content.
+- Added the optional Chinese WebUI setting `basic.recall_replies`, off by default. When QQ reports a recalled trigger, the plugin suppresses pending replies and tries to withdraw delivered segments, including sends acknowledged during the recall.
+- Added a short-lived reply ID table in the existing profile catalogue. Associations last 24 hours, survive restarts and profile switches, and are removed when their profile is deleted. Existing archive retention settings apply to the original messages and notice records.
+- Uses the existing aiocqhttp adapter and SQLite. See the [setup guide](README.md) for bridge requirements.
+
 ## 1.12.0 — 2026-11-24
 
 - Added private QQ administrator commands `/cm card user <QQ ID>` and `/cm card group <group ID>`. Each returns the full visible card from the active profile as one bot-authored forwarded node addressed to the administrator.

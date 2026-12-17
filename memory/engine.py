@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .store import Store, normalized
-from .profiles import Profiles, ProfileChanged
+from .profiles import Profiles, ProfileChanged, RECEIPT_TTL
 from .query import parse_query, QueryError
 from .presentation import CARD_REPLY, render_result, notice
 from .language import language, choose, background_header, history_limits
@@ -59,6 +59,7 @@ class Engine:
         self.last_purge = 0
         self.last_retention = None
         self.last_card_purge = 0
+        self.last_receipt_purge = None
         self.index_retry_at = 0
 
     def _catalog(self):
@@ -668,6 +669,9 @@ class Engine:
                             await self.db("purge", time.time() - days * 86400)
                             self.last_purge = time.monotonic()
                         self.last_retention = days
+                        if self.last_receipt_purge is None or time.monotonic() - self.last_receipt_purge >= 3600:
+                            await self.profile("purge_receipts", time.time() - RECEIPT_TTL)
+                            self.last_receipt_purge = time.monotonic()
                         if cfg.get("personal_context", "enabled") and time.monotonic() - self.last_card_purge >= 3600:
                             await self.db("purge_cards", time.time(), cfg.get("personal_context", "draft_days"),
                                           cfg.get("personal_context", "retention_days"),

@@ -1,6 +1,6 @@
 # Validation and deployment checks
 
-Version: **1.12.0** · 2026-11-24  
+Version: **1.13.0** · 2026-12-17  
 Authors: 蓝皮机Golem & ChatGPT
 
 ## v1.11.0 synthetic card-editing trials with DeepSeek Flash
@@ -25,12 +25,16 @@ These examples measure individual choices on a small set of conversations. The s
 
 The offline suite uses temporary SQLite databases, synthetic records, fake embedding providers and narrow AstrBot interface doubles. No dependencies are installed.
 
-The release suite passed **220 tests on both Python 3.10 and Python 3.13**. Run from the plugin folder:
+The release suite passed **233 tests on both Python 3.10 and Python 3.13**. Run from the plugin folder:
 
 ```text
 py -3.10 -m unittest discover -s tests -q
 py -3.13 -m unittest discover -s tests -q
 ```
+
+v1.13.0 adds 13 regressions covering notices and requests, blank entries, media and tool history, quoted message IDs, current and recent context, recall before generation, concurrent sends and recalls, streamed and segmented answers, moderator recalls, duplicate notices, unsupported sends, missing IDs, disabled settings, scope checks, reloads, profile switches and expiry.
+
+A separate offline check exercised the installed aiocqhttp notice converter, sender, stream buffer and merged-forward serializer with a simulated QQ client. The mock received three withdrawal requests for the streamed text, image and forward. A subsequent send was suppressed. Actual withdrawal depends on the bridge delivering notices and receipts and QQ accepting the withdrawal.
 
 v1.12.0 adds seven private card-command regressions covering authorization, direct-message routing, malformed inputs, card access, allowed groups, profile and account isolation, full text, missing and expired cards, a configuration change during a read and failure to forward. A database comparison verifies that previewing an expired draft or card leaves the stored row unchanged.
 
@@ -75,7 +79,7 @@ v1.9.1 added 11 global/group-card interval and migration regressions while retai
 - Keyword/semantic retrieval, non-exact fake-vector matches, timeout/failure fallback, provider identity, backfill, cancellation and exact source scope before ranking.
 - Original-history snapshots before outgoing trimming; snapshot/storage failure behavior; atomic tool exchanges and bounded excerpts without modifying source history.
 
-Static release verification checks Python 3.10 syntax, the installed AstrBot docstring parser's recognition of all nine tool signatures, the 42 Chinese configuration fields, metadata/authorship, local source interface names, relative documentation links and empty extra-package requirements. Separate offline checks execute the installed cm command matcher and ProviderRequest.assemble_context method on synthetic requests. They verify the wake/command boundaries, hook order and native-manager interfaces, and that fresh profiles exclude old native history/cards: recent records and all three cards appear in the final user-message content in both languages. It does not start AstrBot or contact a provider. The ZIP is byte-compared with packaged source and excludes caches and databases.
+Static release verification checks Python 3.10 syntax, the installed AstrBot docstring parser's recognition of all nine tool signatures, the 43 Chinese configuration fields, metadata/authorship, local source interface names, relative documentation links and empty extra-package requirements. Separate offline checks execute the installed cm command matcher and ProviderRequest.assemble_context method on synthetic requests. They verify the wake/command boundaries, hook order and native-manager interfaces, and that fresh profiles exclude old native history/cards: recent records and all three cards appear in the final user-message content in both languages. It does not start AstrBot or contact a provider. The ZIP is byte-compared with packaged source and excludes caches and databases.
 
 ## What these checks do not establish
 
@@ -83,7 +87,7 @@ The offline checks cover a local AstrBot version. The synthetic provider trials 
 
 ## Deployment comparison
 
-1. Stop AstrBot and back up all AstrBot data, the complete plugin data directory and configuration. Install v1.12.0, preserving existing memory.sqlite3; it remains the default profile. Archives automatically migrate to schema 7 when opened; the catalogue remains schema 1. Preserve a complete pre-upgrade backup for rollback to older versions. Avoid toggling AstrBot's group-memory enhancement during comparison.
+1. Stop AstrBot and back up all AstrBot data, the complete plugin data directory and configuration. Install v1.13.0, preserving existing memory.sqlite3; it remains the default profile. Archives automatically migrate to schema 7 when opened; the catalogue remains schema 1. Preserve a complete pre-upgrade backup for rollback to older versions. Avoid toggling AstrBot's group-memory enhancement during comparison.
 2. From an enabled group, use the configured wake prefix (for example /cm list) as an AstrBot administrator. Confirm a normal member cannot create, rename, switch or delete profiles, and commands do not become memory/model messages.
 3. Start with recognizable native history and cards in default, then run cm new. Note the generated ID. The next request should have fresh native history and empty profile cards; old archived evidence should not appear in its searches.
 4. From another enabled group, check cm list shows the same active ID. Personal/bot cards can continue across groups within that profile; group cards and history permissions keep their original scopes.
@@ -94,4 +98,4 @@ The offline checks cover a local AstrBot version. The synthetic provider trials 
 9. With a slow model on the deployment machine, switch profiles while an older reply is pending. Its eventual reply should remain archived under its original profile, and new-profile requests should never read it. Existing requests' memory tools should report a profile change.
 10. Inspect optional debug logs and model request traces in both Chinese/English modes. Other plugins, AstrBot group-memory enhancement and external sources remain independently managed; also check provider windows and tool support.
 
-Assess relevance, depth, natural continuity and unnecessary tool use using matched examples. Reports from earlier releases are not proof of v1.12.0 live behavior. Installation and backup guidance: [English](README.md) / [中文](README_zh.md).
+Assess relevance, depth, natural continuity and unnecessary tool use using matched examples. Reports from earlier releases are not proof of v1.13.0 live behavior. Installation and backup guidance: [English](README.md) / [中文](README_zh.md).

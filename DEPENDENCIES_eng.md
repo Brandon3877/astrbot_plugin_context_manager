@@ -1,7 +1,7 @@
 # Context Manager — Dependency and Setup Guide
 
 **Authors: 蓝皮机Golem & ChatGPT**  
-**Plugin version: 1.12.0 · 2026-11-24**  
+**Plugin version: 1.13.0 · 2026-12-17**  
 Language: English · [简体中文](DEPENDENCIES_zh.md)
 
 Basic mode requires **no additional Python packages or database server**. Use the existing AstrBot runtime. This guide lists setup steps; the plugin does not install an embedding service or another Python runtime. Future dependency changes will be documented here.
@@ -18,7 +18,7 @@ Basic mode requires **no additional Python packages or database server**. Use th
 | SQLite support | Python’s standard-library `sqlite3` module; normally already included. |
 | Storage | A writable, persistent AstrBot data directory with room for growing chat history. |
 | Embedding provider | Optional, only for semantic search. |
-| Extra plugin packages | None in v1.12.0. `requirements.txt` contains no package requirements. |
+| Extra plugin packages | None in v1.13.0. `requirements.txt` contains no package requirements. |
 
 ## Does SQLite need installing?
 
@@ -36,7 +36,7 @@ Installing an unrelated Python interpreter or SQLite command-line application ma
 
 ## Install or upgrade the plugin
 
-Follow [README.md](README.md) for installation and upgrade. Version 1.12.0 automatically migrates archive schemas 1–6 to 7, adding global/group-card load markers and preserving existing memory and conversation/personal-card counters. The profile catalogue remains schema 1. Each profile archive upgrades when opened. Stop AstrBot and back up the complete plugin data directory, configuration and AstrBot data before upgrading. No manual SQL or new packages are required. Releases before v1.9.1 cannot open schema-7 archives; restore the complete pre-upgrade backup if rolling back.
+Follow [README.md](README.md) for installation and upgrade. Version 1.13.0 automatically migrates archive schemas 1–6 to 7, adding global/group-card load markers and preserving existing memory and conversation/personal-card counters. The profile catalogue remains schema 1. Each profile archive upgrades when opened. Stop AstrBot and back up the complete plugin data directory, configuration and AstrBot data before upgrading. No manual SQL or new packages are required. Releases before v1.9.1 cannot open schema-7 archives; restore the complete pre-upgrade backup if rolling back.
 
 Existing access, automatic-loading, update switches and sizes are retained. Global and group cards each gain an independent interval switch, default on at 10 rounds (range 2–100); personal cards remain at 20 rounds. Each interval requires that card's access and automatic loading to be enabled. An existing auto-enabled global/group card adopts the new 10-round interval; turn its interval switch off to retain every-request loading. Counters use the selected profile's local SQLite archive and are separate per group/AstrBot conversation, without a scheduler, additional package or model call. See [README](README.md).
 
@@ -62,7 +62,7 @@ Vectors are compared locally; no separate vector server is needed. Performance d
 
 Sharing stays within one adapter instance and bot account and excludes private chats. The selected-group list is ignored in all-enabled-groups mode. Tools use search_scope and group_id; no extra service is involved. Each history result has an independent size cap (default 30000 local / 60000 cross-group characters), with no cumulative quota and no effect on card reads. See [README](README.md).
 
-Version 1.12.0 allows lookups by any known numeric QQ ID, including one learned from earlier history or another plugin. This requires no new integration or service. Tool instructions say never to invent IDs; configured group boundaries still apply.
+Version 1.13.0 allows lookups by any known numeric QQ ID, including one learned from earlier history or another plugin. This requires no new integration or service. Tool instructions say never to invent IDs; configured group boundaries still apply.
 
 ## Global personal cards need no extra service
 
@@ -74,19 +74,19 @@ The access, automatic-loading and update switches in **全局个人上下文** a
 
 ## Software not required
 
-Version 1.12.0 does not require PostgreSQL, MySQL, Redis, a vector database server, SQLite FTS extensions, Chinese segmentation packages, a GPU, CUDA or a local model runner. The plugin itself does not add a Docker requirement; the requirements of the existing AstrBot deployment still apply.
+Version 1.13.0 does not require PostgreSQL, MySQL, Redis, a vector database server, SQLite FTS extensions, Chinese segmentation packages, a GPU, CUDA or a local model runner. The plugin itself does not add a Docker requirement; the requirements of the existing AstrBot deployment still apply.
 
-If a future version adds Python packages, they will be declared in `requirements.txt` with supported versions and setup instructions here. Installation failures should be diagnosed in AstrBot’s actual Python environment. There is no package-install command to run for v1.12.0.
+If a future version adds Python packages, they will be declared in `requirements.txt` with supported versions and setup instructions here. Installation failures should be diagnosed in AstrBot’s actual Python environment. There is no package-install command to run for v1.13.0.
 
 ## Compatibility and troubleshooting
 
-Version 0.1.0 received a successful user-reported live test. Version 1.12.0 offline checks and deployment checks are recorded in [TESTING.md](TESTING.md); they do not certify every provider or AstrBot version. If setup fails, check plugin logs for configuration errors, data-directory permissions, provider-ID/dimension mismatches and tool-calling support. Detailed plugin logs report counts and fallback reasons without message bodies or API keys.
+Version 0.1.0 received a successful user-reported live test. Version 1.13.0 offline checks and deployment checks are recorded in [TESTING.md](TESTING.md); they do not certify every provider or AstrBot version. If setup fails, check plugin logs for configuration errors, data-directory permissions, provider-ID/dimension mismatches and tool-calling support. Detailed plugin logs report counts and fallback reasons without message bodies or API keys.
 
-## Group cards in v1.12.0
+## Group cards in v1.13.0
 
 Group cards store local nicknames, recurring topics and shared games in the existing SQLite database, with a default 600-character cap. Only the current group's card is accessible, independently of cross-group history settings. Access, updates and automatic loading have separate Chinese WebUI switches, all off by default. Reading/updating through tools needs tool-calling support; automatically loading an existing card does not. No new package, embedding model or background LLM call is required. See [the usage guide](README.md).
 
-## v1.12.0 runtime requirements
+## v1.13.0 runtime requirements
 
 Full card reads, independent history-result safeguards and the Simplified Chinese/English switch use the existing standard library and database. No translation service, tokenizer package or extra model calls are required. Tool metadata is localized per request; archive/card contents remain unchanged. Card wording was evaluated separately with synthetic conversations on the official DeepSeek API. See [README](README.md).
 
@@ -95,3 +95,5 @@ Full card reads, independent history-result safeguards and the Simplified Chines
 The administrator-only cm commands use standard-library SQLite and the inspected AstrBot built-in conversation manager. No scheduler, external database or extra model call is needed. Back up memory.sqlite3, profiles.sqlite3 and the entire profiles/ directory together with AstrBot data while stopped. Native conversations follow profile selection on each session’s next request. See [command and recovery guidance](README.md).
 
 Private administrator card previews use the existing aiocqhttp adapter. The connected QQ bridge must implement `send_private_forward_msg`. No additional Python package is required. [Private commands](README.md)
+
+Optional linked reply recalls use the existing QQ bridge. It must deliver `group_recall` notices, return `message_id` on sends and accept `delete_msg`. The plugin creates its reply ID table in `profiles.sqlite3` automatically. [OneBot notices](https://github.com/botuniverse/onebot-11/blob/master/event/notice.md) · [OneBot actions](https://github.com/botuniverse/onebot-11/blob/master/api/public.md)

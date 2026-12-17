@@ -1,11 +1,19 @@
 # Context Manager for AstrBot
 
-**Version: 1.12.0**  
+**Version: 1.13.0**  
 **Authors: 蓝皮机Golem & ChatGPT**
 
 Persistent, searchable QQ group history, optional semantic search, and personal, group and bot-wide cards. For AstrBot's built-in agent, aiocqhttp and Python 3.10+. The integration targets the locally inspected AstrBot 4.13.2 interfaces; other versions/providers need deployment verification. [简体中文](README_zh.md) · [Settings](CONFIGURATION_zh.md) · [Dependencies](DEPENDENCIES_eng.md) · [Testing](TESTING.md).
 
 > **AstrBot group chat memory enhancement:** leaving this enabled can duplicate group context. Disabling or re-enabling it **may reset AstrBot's own LLM conversation history**, as observed during user testing. Back up AstrBot data before changing it and proceed with caution. This plugin's separate archive survived that test; it cannot guarantee restoration of AstrBot's reset conversations.
+
+## QQ group events and reply recalls
+
+The archive records group joins, departures, removals, moderator changes, mutes, recalls, file uploads, nickname changes, group requests and other notices. For example, a moderator recall identifies both the original author and the operator. When the original is available in the same archive, the recall also includes its memory ID. Unknown events get a short label. Empty messages are skipped.
+
+To link replies to recalls, enable **基础设置 → 群消息撤回时同步撤回机器人回复**. The switch defaults to **off**. If a member or moderator recalls a question, the plugin suppresses any remaining answer segments and asks QQ to withdraw each reply already sent through that message’s AstrBot event. If QQ confirms a send while the recall is being processed, the plugin also tries to withdraw that segment. Other questions from the same member keep their own replies.
+
+The bridge must report group recalls, return message IDs and accept withdrawal requests. QQ can refuse a withdrawal. Direct sends outside the triggering event can bypass the plugin. While enabled, the plugin links replies by adapter, bot, group, original author and QQ message ID. These ID links in `profiles.sqlite3` are usable for 24 hours across restarts and profile switches. The regular cleanup task removes expired links. QQ recall affects delivery. Archived messages and recall notices follow the configured history retention period.
 
 ## Profiles and administrator commands
 
@@ -87,7 +95,7 @@ The rolling native conversation window is **近期会话窗口大小（UTF-8 字
 
 AstrBot supplies enabled tools through the model's tool schema, separately from ordinary prompt text. Each of the nine descriptions now starts with its practical purpose. Relevant scope, known current QQ IDs, history result limits and card size caps appear in the tool metadata.
 
-With all automatic options off, the plugin adds **no memory-policy or allowance preamble**. It still archives messages, manages the existing rolling history, and makes authorized tools available. A current poke event can still receive a direction annotation so the model sees who poked whom; that is current-event clarification.
+With all automatic options off, the plugin adds **no memory-policy or allowance preamble**. It still archives messages, manages the existing rolling history, and makes authorized tools available. If a group event triggers a model request, it includes a short description of what happened, such as who poked whom.
 
 For on-demand memory, leave these switches off:
 
@@ -160,7 +168,7 @@ Keyword search works without extra services. Explicit semantic lookup searches v
 
 There are no extra Python package requirements and no SQLite server to install. The plugin creates `AstrBot/data/plugin_data/astrbot_plugin_context_manager/memory.sqlite3`. For a consistent backup, stop AstrBot and copy the whole data directory.
 
-v1.12.0 uses the same archive format as v1.9.1, including its automatic upgrade of archive schemas 1–6 to schema 7, adding independent group/global-card load markers while preserving messages, cards, indexes, recent-message boundaries and existing personal-card counters. The separate profile catalogue remains schema 1. Existing data stays in `memory.sqlite3` as default; `profiles.sqlite3` stores selection/session mappings, and `profiles/<internal-ID>.sqlite3` stores each named profile. Each archive upgrades when opened. Back up the entire plugin data directory together with AstrBot data and configuration while stopped. No manual SQL, data copying or new dependency is required. Releases before v1.9.1 cannot open schema-7 archives; restore a consistent pre-upgrade backup for rollback.
+v1.13.0 uses the same archive format as v1.9.1, including its automatic upgrade of archive schemas 1–6 to schema 7, adding independent group/global-card load markers while preserving messages, cards, indexes, recent-message boundaries and existing personal-card counters. The separate profile catalogue remains schema 1. Existing data stays in `memory.sqlite3` as default; `profiles.sqlite3` stores selection/session mappings, and `profiles/<internal-ID>.sqlite3` stores each named profile. Each archive upgrades when opened. Back up the entire plugin data directory together with AstrBot data and configuration while stopped. No manual SQL, data copying or new dependency is required. Releases before v1.9.1 cannot open schema-7 archives; restore a consistent pre-upgrade backup for rollback.
 
 The archive covers messages observed by the plugin; it does not download past QQ history. History import, automatic AI summaries, OCR and audio transcription are outside this release. Storage grows until message retention or manual administration removes data. No background LLM calls are added.
 

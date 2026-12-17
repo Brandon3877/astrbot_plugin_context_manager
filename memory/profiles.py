@@ -9,6 +9,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+RECEIPT_TTL = 24 * 60 * 60
+
 
 class ProfileError(ValueError):
     """A concise administrator-facing error."""
@@ -55,6 +57,13 @@ class Profiles:
                     platform TEXT NOT NULL, bot TEXT NOT NULL, umo TEXT NOT NULL,
                     profile_key TEXT NOT NULL, PRIMARY KEY(platform,bot,umo)
                 );
+                CREATE TABLE IF NOT EXISTS reply_receipts(
+                    platform TEXT NOT NULL, bot TEXT NOT NULL, group_id TEXT NOT NULL,
+                    author TEXT NOT NULL, trigger_id TEXT NOT NULL, reply_id TEXT NOT NULL,
+                    profile_key TEXT NOT NULL, sent_at REAL NOT NULL,
+                    PRIMARY KEY(platform,bot,group_id,author,trigger_id,reply_id)
+                );
+                CREATE INDEX IF NOT EXISTS receipt_time ON reply_receipts(sent_at);
                 PRAGMA user_version=1;
             """)
         self.refresh()
@@ -214,6 +223,29 @@ class Profiles:
         self.active(platform, bot)
         return next(r for r in self.rows.values() if r["legacy"] and (r["platform"], r["bot"]) == (platform, bot))
 
+    def save_receipt(self, key, reply_id, profile_key):
+        # A real QQ recall can arrive after a profile switch or plugin reload.
+        row = self.row(profile_key)
+        if (row["platform"], row["bot"]) != key[:2]:
+            raise ProfileChanged("Reply belongs to a different bot.")
+        with self.connect() as db:
+            db.execute("INSERT OR IGNORE INTO reply_receipts VALUES(?,?,?,?,?,?,?,?)",
+                       (*key, reply_id, profile_key, time.time()))
+
+    def take_receipts(self, key, since):
+        """Claim each physical reply once, including segmented and forwarded sends."""
+        where = "platform=? AND bot=? AND group_id=? AND author=? AND trigger_id=?"
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute(f"SELECT reply_id FROM reply_receipts WHERE {where} AND sent_at>=?",
+                              (*key, since)).fetchall()
+            db.execute(f"DELETE FROM reply_receipts WHERE {where}", key)
+        return [row["reply_id"] for row in rows]
+
+    def purge_receipts(self, before):
+        with self.connect() as db:
+            db.execute("DELETE FROM reply_receipts WHERE sent_at<?", (before,))
+
     def delete_begin(self, platform, bot, identifier):
         row = self.resolve(platform, bot, identifier, include_deleted=True)
         if row["legacy"]:
@@ -223,6 +255,7 @@ class Profiles:
         with self.connect() as db:
             db.execute("UPDATE profiles SET deleted=1 WHERE key=?", (row["key"],))
             db.execute("DELETE FROM native_sessions WHERE profile_key=?", (row["key"],))
+            db.execute("DELETE FROM reply_receipts WHERE profile_key=?", (row["key"],))
         self.refresh()
         return self.rows[row["key"]]
 

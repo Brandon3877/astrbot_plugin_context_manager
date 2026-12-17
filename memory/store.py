@@ -35,6 +35,7 @@ class Scope:
             condition += " OR m.group_id IN (" + ",".join("?" for _ in self.shared) + ")"
             args.extend(self.shared)
         where = "m.platform=? AND m.bot=? AND m.id<=? AND m.ts>=? AND (" + condition + ")"
+        where += " AND m.text<>''"
         if self.selected_group:
             # Intersect existing group authorization; a tool cannot widen it.
             where += " AND m.group_id=?"
@@ -172,8 +173,18 @@ class Store:
             db.close()
 
     def add(self, message, eligible_key=""):
+        if not message["text"].strip():
+            return None
         fields = ("platform", "bot", "group_id", "source_id", "user_id", "name", "role", "ts", "text", "reply_to")
         with self.connect() as db:
+            if message.get("record_kind") == "notice" and message.get("reply_to"):
+                original = db.execute(
+                    "SELECT id FROM messages WHERE platform=? AND bot=? AND group_id=? AND user_id=? AND source_id=?",
+                    (message["platform"], message["bot"], message["group_id"], message["user_id"],
+                     "in:" + message["reply_to"]),
+                ).fetchone()
+                if original:
+                    message = dict(message, text=message["text"] + f" [recalled_memory_id={original[0]}]")
             cur = db.execute(
                 "INSERT OR IGNORE INTO messages(" + ",".join(fields) +
                 ",eligible_key,local_time,record_kind) VALUES(" + ",".join("?" for _ in range(13)) + ")",
@@ -389,7 +400,7 @@ class Store:
                 return []
             # Once an anchor in a permitted group is found, neighboring speakers in
             # that same permitted source group are allowed to explain the exchange.
-            base = "platform=? AND bot=? AND group_id=? AND id<=? AND ts>=?"
+            base = "platform=? AND bot=? AND group_id=? AND id<=? AND ts>=? AND text<>''"
             values = [scope.platform, scope.bot, anchor["group_id"], scope.cutoff, scope.since]
             before = db.execute(
                 f"SELECT * FROM messages WHERE {base} AND id<=? ORDER BY id DESC LIMIT ?",
@@ -402,7 +413,7 @@ class Store:
             return [dict(r) for r in list(reversed(before)) + list(after)]
 
     def pending(self, key, groups, backfill, limit=8):
-        where, args = "1=1", [key]
+        where, args = "m.text<>''", [key]
         if groups:
             where += " AND m.group_id IN (" + ",".join("?" for _ in groups) + ")"
             args.extend(groups)

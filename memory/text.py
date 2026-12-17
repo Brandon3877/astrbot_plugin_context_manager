@@ -86,6 +86,16 @@ def clean_history(history):
                 part for part in content
                 if not (isinstance(part, dict) and part.get("text", "").startswith(MARKER))
             ]
+        if (msg.get("role") in ("user", "assistant") and not msg.get("tool_calls")
+                and not msg.get("function_call") and not msg.get("audio")):
+            content = msg.get("content")
+            if content is None or (isinstance(content, str) and not content.strip()):
+                continue
+            if isinstance(content, list) and all(
+                isinstance(part, dict) and part.get("type") == "text" and not (part.get("text") or "").strip()
+                for part in content
+            ):
+                continue
         result.append(msg)
     return result
 

@@ -10,7 +10,6 @@ import math
 import time
 import uuid
 from contextvars import ContextVar
-from collections.abc import Mapping
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
@@ -25,6 +24,8 @@ from .memory.presentation import notice
 from .memory.config import ConfigError, parse_settings
 from .memory.engine import Engine
 from .memory.outgoing import ReplyArchive
+from .memory.qq_events import describe_notice, message_id, qq_id, raw_event, segment_labels, short
+from .memory.qq_recall import ReplyRecalls, trigger_key
 from .memory.store import Scope
 from .memory.profiles import ProfileError
 from .memory.sessions import ProfileSessions
@@ -45,6 +46,7 @@ class ContextManagerPlugin(Star):
         self._closed = False
         self._profile_locks = {}
         self.profile_sessions = ProfileSessions(self)
+        self.reply_recalls = ReplyRecalls(self)
         self.engine = Engine(
             StarTools.get_data_dir(NAME) / "memory.sqlite3",
             self._settings, self._embedding, self._warn,
@@ -98,7 +100,7 @@ class ContextManagerPlugin(Star):
 
     @staticmethod
     def _is_cm_command(event):
-        parts = event.get_message_str().strip().split()
+        parts = (event.get_message_str() or "").strip().split()
         return bool(getattr(event, "is_at_or_wake_command", False) and parts and parts[0] == "cm")
 
     def _profile_lock(self, event):
@@ -121,7 +123,7 @@ class ContextManagerPlugin(Star):
     async def manage_profiles(self, event: AstrMessageEvent):
         """AstrBot 管理员可在群内管理记忆档案，在私聊用 cm card 查看卡片。"""
         event.set_extra(PREFIX + "control", True)
-        parts = event.get_message_str().strip().split()
+        parts = (event.get_message_str() or "").strip().split()
         args = parts[1:] if parts and parts[0] == "cm" else []
         help_text = (
             "记忆档案（本机器人跨群共用，仅 AstrBot 管理员）\n"
@@ -163,7 +165,7 @@ class ContextManagerPlugin(Star):
     async def _private_card_command(self, event, args):
         if event.get_platform_name() != "aiocqhttp" or not event.is_private_chat() or event.get_group_id():
             return "请通过 QQ 私聊机器人查看卡片。"
-        if len(args) != 2 or args[0] not in {"user", "group"} or not self._qq_id(args[1]):
+        if len(args) != 2 or args[0] not in {"user", "group"} or not qq_id(args[1]):
             return CARD_USAGE
         kind, target = args
         cfg = self.engine.current()
@@ -252,15 +254,8 @@ class ContextManagerPlugin(Star):
         return "参数未识别。\n" + help_text
 
     @staticmethod
-    def _qq_id(value):
-        if isinstance(value, bool) or not isinstance(value, (str, int)):
-            return ""
-        value = str(value).strip()
-        return value if value.isascii() and value.isdecimal() and value.strip("0") else ""
-
-    @classmethod
-    def _poke_text(cls, sender, target, bot):
-        sender, target, bot = (cls._qq_id(value) for value in (sender, target, bot))
+    def _poke_text(sender, target, bot):
+        sender, target, bot = (qq_id(value) for value in (sender, target, bot))
         is_bot = str(target == bot).lower() if target and bot else "unknown"
         return (
             f"[Poke / 戳一戳: sender_qq={sender or 'unknown'}; "
@@ -269,25 +264,25 @@ class ContextManagerPlugin(Star):
 
     @staticmethod
     def _poke_notice(event):
-        raw = getattr(event.message_obj, "raw_message", None)
-        if isinstance(raw, Mapping) and raw.get("post_type") == "notice" and raw.get("sub_type") == "poke":
+        raw = raw_event(event)
+        if raw.get("post_type") == "notice" and raw.get("sub_type") == "poke":
             return raw
         return None
 
     @classmethod
     def _poke_sender(cls, event):
         notice = cls._poke_notice(event)
-        raw_sender = cls._qq_id(notice.get("user_id")) if notice is not None else ""
-        return raw_sender or cls._qq_id(event.get_sender_id())
+        raw_sender = qq_id(notice.get("user_id")) if notice is not None else ""
+        return raw_sender or qq_id(event.get_sender_id())
 
     @classmethod
     def _incoming_poke(cls, event):
         notice = cls._poke_notice(event)
-        pokes = [c for c in event.get_messages() if type(c).__name__ == "Poke"]
+        pokes = [c for c in (event.get_messages() or []) if type(c).__name__ == "Poke"]
         if notice is not None:
-            target = cls._qq_id(notice.get("target_id"))
+            target = qq_id(notice.get("target_id"))
             if not target and len(pokes) == 1:
-                target = cls._qq_id(getattr(pokes[0], "qq", None))
+                target = qq_id(getattr(pokes[0], "qq", None))
             # Prefer the original notice over any synthetic text from plugins.
             return cls._poke_text(cls._poke_sender(event), target, event.get_self_id())
         return " ".join(
@@ -304,11 +299,17 @@ class ContextManagerPlugin(Star):
                 parts.append(str(component.text))
             elif kind == "At":
                 parts.append(f" [@{component.qq}] ")
+            elif kind == "AtAll":
+                parts.append(" [@all / 全体成员] ")
+            elif kind == "Face":
+                parts.append(f" [Face / 表情: {short(getattr(component, 'id', ''))}] ")
+            elif kind == "File" and getattr(component, "name", None):
+                parts.append(f" [File / 文件: {short(component.name)}] ")
             elif kind == "Reply":
                 parts.append(f" [reply:{getattr(component, 'id', '')}] ")
             elif kind == "Poke":
                 parts.append(" " + cls._poke_text(sender, getattr(component, "qq", None), bot) + " ")
-            elif kind not in {"AtAll"}:
+            else:
                 parts.append(f" [{kind}] ")
         text = "".join(parts)
         return text.strip() if strip else text
@@ -322,7 +323,7 @@ class ContextManagerPlugin(Star):
         except (TypeError, ValueError):
             stamp = time.time()
         reply = next(
-            (str(getattr(c, "id", "")) for c in event.get_messages() if type(c).__name__ == "Reply"), ""
+            (str(getattr(c, "id", "")) for c in (event.get_messages() or []) if type(c).__name__ == "Reply"), ""
         )
         actor = str(event.get_self_id() if assistant else event.get_sender_id())
         name = "Bot" if assistant else event.get_sender_name()
@@ -350,19 +351,35 @@ class ContextManagerPlugin(Star):
         if event.get_extra(PREFIX + "message_id") is not None:
             return event.get_extra(PREFIX + "message_id")
         poke = self._incoming_poke(event)
-        if str(event.get_sender_id()) == str(event.get_self_id()) and not poke:
+        raw = raw_event(event)
+        user = qq_id(raw.get("user_id", event.get_sender_id()))
+        notice = describe_notice(raw, user)
+        if str(event.get_sender_id()) == str(event.get_self_id()) and not (poke or notice):
             return None  # Avoid duplicates if the bridge echoes the bot's own sends.
-        text = (
+        text = notice or (
             poke if self._poke_notice(event) is not None
             else self._text(event.get_messages(), self._poke_sender(event), event.get_self_id())
-        ) or event.get_message_str()
+        ) or (event.get_message_str() or "").strip() or segment_labels(raw)
+        if not text.strip():
+            return None
         source = str(getattr(event.message_obj, "message_id", "") or "")
+        if raw.get("post_type") == "message":
+            source = message_id(raw.get("message_id")) or source
         if not source:
             source = event.get_extra(PREFIX + "source")
             if not source:
                 source = "local:" + uuid.uuid4().hex
                 event.set_extra(PREFIX + "source", source)
-        mid = await self.engine.record(self._message(event, text, "in:" + source))
+        message = self._message(event, text, "in:" + source)
+        if notice:
+            event.set_extra(PREFIX + "notice", notice)
+            message.update(role="event", record_kind=raw["post_type"], user_id=user or "unknown",
+                           name="QQ", reply_to="", source_id="event:" + source)
+            if raw.get("notice_type") == "group_recall":
+                recalled = message_id(raw.get("message_id"))
+                if recalled and user:
+                    message.update(reply_to=recalled, source_id=f"recall:{user}:{recalled}")
+        mid = await self.engine.record(message)
         if mid is not None:
             event.set_extra(PREFIX + "message_id", mid)
         return mid
@@ -375,6 +392,14 @@ class ContextManagerPlugin(Star):
         return archive
 
     def _observe_sends(self, event):
+        key = event.get_extra(PREFIX + "reply_key")
+        cfg = self.engine.current()
+        if key is None and cfg and cfg.get("basic", "recall_replies"):
+            key = trigger_key(event)
+            if key:
+                event.set_extra(PREFIX + "reply_key", key)
+        if key:
+            self.reply_recalls.observe_transport(event, key)
         if getattr(event.send, "_cm_owner", None) is self and getattr(event.send_streaming, "_cm_owner", None) is self:
             return
         original_send = event.send
@@ -390,6 +415,9 @@ class ContextManagerPlugin(Star):
                 self._warn("record_send", "已发送回复的记忆保存失败，请检查磁盘空间。")
 
         async def observed_send(message, *args, **kwargs):
+            key = event.get_extra(PREFIX + "reply_key")
+            if self.reply_recalls.cancelled(key):
+                return None
             # A failed transport must not be archived as a delivered reply.
             # Snapshot BEFORE adapters/plugins can consume or mutate the chain.
             chain = getattr(message, "chain", []) or []
@@ -401,11 +429,18 @@ class ContextManagerPlugin(Star):
                 result = await original_send(message, *args, **kwargs)
             finally:
                 SENDING_EVENTS.reset(token)
+            if not nested and key:
+                await self.reply_recalls.receipt(event, key, result)
+                if self.reply_recalls.cancelled(key):
+                    return result
             if not nested and getattr(message, "type", None) not in {"reasoning", "tool_call", "tool_direct_result", "agent_stats"}:
                 await archive(text, body)
             return result
 
         async def observed_stream(generator, *args, **kwargs):
+            key = event.get_extra(PREFIX + "reply_key")
+            if self.reply_recalls.cancelled(key):
+                return None
             before = ledger.sent_count
             collected = []
             exhausted = False
@@ -413,6 +448,8 @@ class ContextManagerPlugin(Star):
             async def chunks():
                 nonlocal exhausted
                 async for chain in generator:
+                    if self.reply_recalls.cancelled(key):
+                        return
                     if getattr(chain, "type", None) not in {
                         "reasoning", "tool_call", "tool_direct_result", "agent_stats"
                     }:
@@ -424,6 +461,10 @@ class ContextManagerPlugin(Star):
                 exhausted = True
 
             value = await original_stream(chunks(), *args, **kwargs)
+            if key:
+                await self.reply_recalls.receipt(event, key, value)
+                if self.reply_recalls.cancelled(key):
+                    return value
             if exhausted and ledger.sent_count == before:
                 await archive("".join(collected))
             return value
@@ -440,6 +481,8 @@ class ContextManagerPlugin(Star):
         if not self._eligible(event, self.engine.current()):
             return
         self._observe_sends(event)
+        if self._stop_recalled(event):
+            return
         if (getattr(response, "role", "assistant") != "assistant" or getattr(response, "tools_call_name", None)
                 or getattr(response, "is_chunk", False)):
             return
@@ -461,6 +504,14 @@ class ContextManagerPlugin(Star):
         """Reattach after another plugin replaces event methods; do not infer delivery."""
         if self._eligible(event, self.engine.current()):
             self._observe_sends(event)
+            self._stop_recalled(event)
+
+    def _stop_recalled(self, event):
+        if not self.reply_recalls.cancelled(event.get_extra(PREFIX + "reply_key")):
+            return False
+        if callable(getattr(event, "stop_event", None)):
+            event.stop_event()
+        return True
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE, priority=3000)
     async def record_group_message(self, event: AstrMessageEvent):
@@ -469,10 +520,13 @@ class ContextManagerPlugin(Star):
             return
         self.engine.start()
         self._observe_sends(event)
+        key = self.reply_recalls.mark_recalled(event) if cfg.get("basic", "recall_replies") else None
         try:
             await self._record_event(event)
         except Exception:
             self._warn("record", "群消息记忆保存失败，请检查数据目录权限和磁盘空间。")
+        if key:
+            await self.reply_recalls.withdraw(event, key)
 
     @staticmethod
     def _filter_tools(req, allowed):
@@ -504,6 +558,9 @@ class ContextManagerPlugin(Star):
     async def route_profile_request(self, event: AstrMessageEvent, req: ProviderRequest):
         """Select native history before AstrBot applies persona and other hooks."""
         if not self._eligible(event, self.engine.current()):
+            return
+        self._observe_sends(event)
+        if self._stop_recalled(event):
             return
         if event.get_extra(PREFIX + "route_request") is req:
             return
@@ -558,7 +615,8 @@ class ContextManagerPlugin(Star):
         event.set_extra(PREFIX + "recall", None)
         self.engine.start()
         await self.route_profile_request(event, req)
-        if event.get_extra(PREFIX + "route_failed"):
+        if event.get_extra(PREFIX + "route_failed") or self._stop_recalled(event):
+            self._filter_tools(req, False)
             return
         profile = await self._bind_profile(event)
         self._observe_sends(event)
@@ -606,10 +664,14 @@ class ContextManagerPlugin(Star):
                 profile=profile["key"], profile_epoch=profile["epoch"],
             )
             poke = self._incoming_poke(event)
-            query = poke or event.get_message_str().strip()
+            current_event = event.get_extra(PREFIX + "notice") or poke
+            query = current_event or (event.get_message_str() or "").strip()
+            if current_event and not (req.prompt or "").strip():
+                req.prompt = current_event
+                current_event = ""
             native, block, state = await self.engine.prepare(
                 cfg, scope, history, query[:2000], allowance,
-                current_event=poke, current_user=self._poke_sender(event) if poke else str(event.get_sender_id()),
+                current_event=current_event, current_user=self._poke_sender(event) if poke else str(event.get_sender_id()),
                 conversation=conversation, request_key=round_key,
             )
             current = self.engine.current()

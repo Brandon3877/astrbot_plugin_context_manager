@@ -16,6 +16,12 @@
         "default": [],
         "hint": "每项填写一个 QQ 群号。留空表示当前机器人接入的全部 QQ 群聊；填写后仅在这些群聊中记录和使用记忆。聊天记忆只处理 aiocqhttp 群聊；AstrBot 管理员可在 QQ 私聊中用 cm card 查看卡片。"
       },
+      "recall_replies": {
+        "description": "群消息撤回时同步撤回机器人回复",
+        "type": "bool",
+        "default": false,
+        "hint": "收到群消息撤回通知后，停止发送该消息触发的后续回复，并尝试撤回已发送的各段回复。需 QQ 协议端上报撤回事件、返回消息 ID 并支持撤回。仅关联开启期间通过触发事件发送的回复，关联 ID 最多用于最近 24 小时。原消息和撤回事件仍按历史保留设置保存。"
+      },
       "llm_language": {
         "description": "与模型沟通的语言",
         "type": "string",
