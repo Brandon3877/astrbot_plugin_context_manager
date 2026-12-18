@@ -1,0 +1,8 @@
+name: astrbot_plugin_context_manager
+display_name: 上下文管理 Context Manager
+desc: 归档 QQ 群聊并提供按需检索、近期群聊补充和跨群记忆档案。个人、群聊与 LLM 全局卡片可独立定期载入，支持可选的语义搜索、回复撤回联动、原生会话窗口管理和中英文模型提示。
+version: v1.15.0
+author: 蓝皮机Golem & ChatGPT
+astrbot_version: '>=4.13.2,<5'
+support_platforms:
+  - aiocqhttp
